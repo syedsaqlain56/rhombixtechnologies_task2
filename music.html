@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Web Music Player</title>
+  <style>
+    :root{
+      --bg:#0f1221; --panel:#151935; --muted:#99a1b3; --text:#eef1ff; --accent:#6c8eff; --accent-2:#9b7bff;
+      --border:#232852; --chip:#1c2249;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,sans-serif; color:var(--text); background:linear-gradient(180deg,#0b0e1a, #121632 40%, #0f1221);
+      display:flex; flex-direction:column;
+    }
+    header{
+      padding:18px 20px; display:flex; align-items:center; gap:14px; border-bottom:1px solid var(--border); background:rgba(12,16,39,.7); backdrop-filter: blur(12px);
+      position:sticky; top:0; z-index:5;
+    }
+    .logo{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.4px}
+    .logo .dot{width:10px; height:10px; background:linear-gradient(135deg,var(--accent),var(--accent-2)); border-radius:50%}
+    .searchbar{flex:1; position:relative}
+    .searchbar input{
+      width:100%; padding:12px 40px 12px 14px; border-radius:12px; border:1px solid var(--border); background:#0f1331; color:var(--text);
+      outline:none; transition:border .2s ease;
+    }
+    .searchbar input:focus{border-color:var(--accent)}
+    .searchbar .icon{position:absolute; right:12px; top:50%; transform:translateY(-50%); font-size:14px; color:var(--muted)}
+    .controls-row{display:flex; gap:10px; align-items:center}
+    button, .btn{
+      background:var(--chip); border:1px solid var(--border); color:var(--text); padding:10px 12px; border-radius:12px; cursor:pointer;
+      transition:transform .05s ease, border-color .2s ease, background .2s ease; font-weight:600;
+    }
+    button:hover{border-color:var(--accent)}
+    button:active{transform:translateY(1px)}
+    .pill{padding:8px 10px; font-size:12px}
+
+    main{display:grid; grid-template-columns:320px 1fr; gap:16px; padding:16px; max-width:1200px; width:100%; margin:0 auto; flex:1;}
+    @media (max-width: 900px){
+      main{grid-template-columns:1fr}
+      aside{order:2}
+    }
+
+    aside, section{
+      background:linear-gradient(180deg, rgba(28,34,73,.7), rgba(21,25,53,.7)); border:1px solid var(--border); border-radius:16px; overflow:hidden; box-shadow: 0 20px 60px rgba(2,5,30,.35);
+    }
+    .panel-head{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-bottom:1px solid var(--border)}
+    .panel-head h3{margin:0; font-size:16px}
+
+    .library, .playlist{max-height:calc(100vh - 280px); overflow:auto}
+    .row{display:grid; grid-template-columns: 1fr 90px 70px; gap:10px; align-items:center; padding:10px 12px; border-bottom:1px dashed rgba(255,255,255,.07)}
+    .row:hover{background:rgba(255,255,255,.03)}
+    .meta{display:flex; flex-direction:column}
+    .title{font-weight:600; font-size:14px}
+    .sub{font-size:12px; color:var(--muted)}
+
+    .chipbar{display:flex; gap:8px; flex-wrap:wrap}
+    .chip{border:1px solid var(--border); background:var(--chip); border-radius:999px; padding:6px 10px; font-size:12px; cursor:pointer}
+    .chip.active{outline:2px solid var(--accent);}
+
+    .player{
+      position:sticky; bottom:0; background:rgba(10,14,35,.8); border-top:1px solid var(--border); backdrop-filter: blur(12px);
+      display:grid; grid-template-columns: 1fr 2fr 1fr; gap:12px; align-items:center; padding:10px 16px; z-index:6;
+    }
+    @media (max-width: 700px){.player{grid-template-columns:1fr; gap:12px}}
+    .nowplaying{display:flex; align-items:center; gap:12px}
+    .cover{width:44px; height:44px; border-radius:10px; background:linear-gradient(135deg,var(--accent),var(--accent-2));}
+    .np-text{display:flex; flex-direction:column}
+    .np-title{font-weight:700; font-size:14px}
+    .np-sub{font-size:12px; color:var(--muted)}
+    .transport{display:flex; flex-direction:column; align-items:center; gap:6px}
+    .buttons{display:flex; align-items:center; gap:10px}
+    .iconbtn{width:38px; height:38px; border-radius:999px; display:grid; place-items:center}
+    .primary{background:linear-gradient(135deg,var(--accent),var(--accent-2)); border:none; color:#0b0f2a}
+    .range{width:100%}
+    input[type="range"]{width:100%}
+    .vol{display:flex; align-items:center; gap:8px; justify-content:flex-end}
+    .small{font-size:12px; color:var(--muted)}
+
+    .ghost{opacity:.7}
+    .row .mini-btns{display:flex; gap:6px; justify-content:flex-end}
+    .mini{padding:6px 8px; font-size:12px; border-radius:8px}
+    .empty{padding:18px; color:var(--muted); font-size:14px}
+    .link{color:var(--accent)}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo"><div class="dot"></div> <span>WavePlay</span></div>
+    <div class="searchbar">
+      <input id="search" type="search" placeholder="Search by title, artist, or album…" />
+      <span class="icon">⌕</span>
+    </div>
+    <div class="controls-row">
+      <label class="btn pill" for="filePicker">+ Import Tracks</label>
+      <input id="filePicker" type="file" accept="audio/*" multiple hidden />
+      <button id="clearLib" class="pill ghost" title="Clear library">Clear</button>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <div class="panel-head">
+        <h3>Playlist</h3>
+        <div class="controls-row">
+          <button id="savePlaylist" class="pill">Save</button>
+          <button id="clearPlaylist" class="pill ghost">Clear</button>
+        </div>
+      </div>
+      <div class="playlist" id="playlist"></div>
+    </aside>
+
+    <section>
+      <div class="panel-head">
+        <h3>Library</h3>
+        <div class="chipbar">
+          <span class="chip active" data-filter="all">All</span>
+          <span class="chip" data-filter="genre:Pop">Pop</span>
+          <span class="chip" data-filter="genre:Electronic">Electronic</span>
+          <span class="chip" data-filter="genre:Lo-fi">Lo‑fi</span>
+          <span class="chip" data-filter="genre:Hip-Hop">Hip‑Hop</span>
+          <span class="chip" data-filter="genre:Rock">Rock</span>
+        </div>
+      </div>
+      <div class="library" id="library"></div>
+    </section>
+  </main>
+
+  <div class="player">
+    <div class="nowplaying">
+      <div class="cover" id="cover"></div>
+      <div class="np-text">
+        <div class="np-title" id="npTitle">Nothing playing</div>
+        <div class="np-sub" id="npSub">—</div>
+      </div>
+    </div>
+    <div class="transport">
+      <div class="buttons">
+        <button class="iconbtn" id="prevBtn" title="Previous">⏮</button>
+        <button class="iconbtn primary" id="playPauseBtn" title="Play/Pause">▶</button>
+        <button class="iconbtn" id="nextBtn" title="Next">⏭</button>
+      </div>
+      <input id="seek" class="range" type="range" min="0" max="100" value="0" />
+      <div class="small"><span id="curTime">0:00</span> / <span id="dur">0:00</span></div>
+    </div>
+    <div class="vol">
+      <span>🔈</span>
+      <input id="volume" type="range" min="0" max="1" step="0.01" value="0.9" />
+    </div>
+  </div>
+
+  <!-- Hidden audio element -->
+  <audio id="audio"></audio>
+
+  <script>
+    // ------------------ Demo data (replace URLs with your own) ------------------
+    // A few public-domain/royalty-free sample URLs are included. Replace as needed.
+    // You can also import local files via the "+ Import Tracks" button.
+    const SAMPLE_TRACKS = [
+      {
+        id: crypto.randomUUID(),
+        title: "On My Way",
+        artist: "Ghostrifter",
+        album: "Singles",
+        genre: "Electronic",
+        url: "https://cdn.pixabay.com/download/audio/2021/09/24/audio_b79b6a0b6d.mp3?filename=on-my-way-22072.mp3",
+        cover: null,
+        duration: 0
+      },
+      {
+        id: crypto.randomUUID(),
+        title: "Coffee Shop",
+        artist: "RTMKeeper",
+        album: "Lo-Fi Vibes",
+        genre: "Lo-fi",
+        url: "https://cdn.pixabay.com/download/audio/2022/03/15/audio_6e0f0d45e5.mp3?filename=coffee-shop-112191.mp3",
+        cover: null,
+        duration: 0
+      },
+      {
+        id: crypto.randomUUID(),
+        title: "Dreams",
+        artist: "Benjamin Tissot",
+        album: "Bensound",
+        genre: "Pop",
+        url: "https://www.bensound.com/bensound-music/bensound-dreams.mp3",
+        cover: null,
+        duration: 0
+      },
+      {
+        id: crypto.randomUUID(),
+        title: "Creative Minds",
+        artist: "Benjamin Tissot",
+        album: "Bensound",
+        genre: "Pop",
+        url: "https://www.bensound.com/bensound-music/bensound-creativeminds.mp3",
+        cover: null,
+        duration: 0
+      }
+    ];
+
+    // ------------------ State ------------------
+    const state = {
+      library: [], // array of track objects
+      playlist: [], // array of track ids in order
+      currentIndex: -1, // index within playlist
+      filter: 'all',
+      query: ''
+    };
+
+    // ------------------ Elements ------------------
+    const els = {
+      library: document.getElementById('library'),
+      playlist: document.getElementById('playlist'),
+      search: document.getElementById('search'),
+      chips: Array.from(document.querySelectorAll('.chip')),
+      audio: document.getElementById('audio'),
+      playPause: document.getElementById('playPauseBtn'),
+      prev: document.getElementById('prevBtn'),
+      next: document.getElementById('nextBtn'),
+      seek: document.getElementById('seek'),
+      curTime: document.getElementById('curTime'),
+      dur: document.getElementById('dur'),
+      volume: document.getElementById('volume'),
+      npTitle: document.getElementById('npTitle'),
+      npSub: document.getElementById('npSub'),
+      cover: document.getElementById('cover'),
+      filePicker: document.getElementById('filePicker'),
+      clearLib: document.getElementById('clearLib'),
+      clearPlaylist: document.getElementById('clearPlaylist'),
+      savePlaylist: document.getElementById('savePlaylist'),
+    };
+
+    // ------------------ Persistence ------------------
+    const STORAGE_KEYS = {
+      LIB: 'waveplay.library.v1',
+      PL: 'waveplay.playlist.v1'
+    };
+
+    function saveLibrary(){ localStorage.setItem(STORAGE_KEYS.LIB, JSON.stringify(state.library)); }
+    function savePlaylist(){ localStorage.setItem(STORAGE_KEYS.PL, JSON.stringify(state.playlist)); }
+    function loadLibrary(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEYS.LIB);
+        if(raw){ state.library = JSON.parse(raw); }
+      }catch(e){ console.warn('Failed to load library', e); }
+      if(state.library.length === 0){
+        state.library = SAMPLE_TRACKS;
+        saveLibrary();
+      }
+    }
+    function loadPlaylist(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEYS.PL);
+        if(raw){ state.playlist = JSON.parse(raw); }
+      }catch(e){ console.warn('Failed to load playlist', e); }
+    }
+
+    // ------------------ Utilities ------------------
+    const fmtTime = (s)=>{
+      if(!Number.isFinite(s) || s<=0) return '0:00';
+      const m = Math.floor(s/60); const r = Math.floor(s%60); return m+":"+(r<10?"0":"")+r;
+    }
+
+    function filteredLibrary(){
+      const q = state.query.trim().toLowerCase();
+      return state.library.filter(tr=>{
+        const matchesQuery = !q || [tr.title,tr.artist,tr.album].some(v=>String(v||'').toLowerCase().includes(q));
+        const matchesFilter = state.filter==='all' || (state.filter.startsWith('genre:') && tr.genre===state.filter.split(':')[1]);
+        return matchesQuery && matchesFilter;
+      });
+    }
+
+    function currentTrack(){
+      const id = state.playlist[state.currentIndex];
+      return state.library.find(t=>t.id===id) || null;
+    }
+
+    // ------------------ Rendering ------------------
+    function renderLibrary(){
+      const list = filteredLibrary();
+      if(list.length===0){
+        els.library.innerHTML = `<div class="empty">No tracks match. Try importing files or clearing filters.</div>`;
+        return;
+      }
+      els.library.innerHTML = list.map(tr=>{
+        return `<div class="row">
+          <div class="meta">
+            <span class="title">${tr.title}</span>
+            <span class="sub">${tr.artist} • ${tr.album} • ${tr.genre||'Unknown'}</span>
+          </div>
+          <div class="mini-btns">
+            <button class="mini" data-action="preview" data-id="${tr.id}">Preview</button>
+            <button class="mini" data-action="add" data-id="${tr.id}">+ Add</button>
+          </div>
+          <div class="mini-btns">
+            <button class="mini ghost" data-action="info" data-id="${tr.id}">Info</button>
+          </div>
+        </div>`
+      }).join('');
+    }
+
+    function renderPlaylist(){
+      if(state.playlist.length===0){
+        els.playlist.innerHTML = `<div class="empty">Your playlist is empty. Add songs from the library.</div>`;
+        return;
+      }
+      els.playlist.innerHTML = state.playlist.map((id,idx)=>{
+        const tr = state.library.find(t=>t.id===id);
+        const active = idx===state.currentIndex ? 'style="outline:2px solid var(--accent); border-radius:12px"' : '';
+        if(!tr) return '';
+        return `<div class="row" ${active}>
+          <div class="meta">
+            <span class="title">${tr.title}</span>
+            <span class="sub">${tr.artist} • ${tr.album}</span>
+          </div>
+          <div class="mini-btns">
+            <button class="mini" data-action="playFrom" data-idx="${idx}">Play</button>
+            <button class="mini" data-action="up" data-idx="${idx}">▲</button>
+            <button class="mini" data-action="down" data-idx="${idx}">▼</button>
+          </div>
+          <div class="mini-btns">
+            <button class="mini ghost" data-action="remove" data-idx="${idx}">Remove</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderNowPlaying(){
+      const tr = currentTrack();
+      if(!tr){
+        els.npTitle.textContent = 'Nothing playing';
+        els.npSub.textContent = '—';
+        return;
+      }
+      els.npTitle.textContent = tr.title;
+      els.npSub.textContent = `${tr.artist} • ${tr.album}`;
+    }
+
+    // ------------------ Player logic ------------------
+    function loadAndPlay(index){
+      if(index < 0 || index >= state.playlist.length){ return; }
+      state.currentIndex = index;
+      const tr = currentTrack();
+      if(!tr) return;
+      els.audio.src = tr.url;
+      els.audio.play().catch(()=>{/* autoplay blocked */});
+      els.playPause.textContent = '⏸';
+      renderNowPlaying();
+      renderPlaylist();
+    }
+    function togglePlay(){
+      if(els.audio.paused){ els.audio.play(); els.playPause.textContent = '⏸'; }
+      else { els.audio.pause(); els.playPause.textContent = '▶'; }
+    }
+    function next(){
+      if(state.playlist.length===0) return;
+      let i = state.currentIndex + 1;
+      if(i >= state.playlist.length) i = 0; // loop
+      loadAndPlay(i);
+    }
+    function prev(){
+      if(state.playlist.length===0) return;
+      let i = state.currentIndex - 1;
+      if(i < 0) i = state.playlist.length-1; // loop back
+      loadAndPlay(i);
+    }
+
+    // ------------------ Event wiring ------------------
+    els.search.addEventListener('input', e=>{ state.query = e.target.value; renderLibrary(); });
+
+    document.querySelector('.chipbar').addEventListener('click', (e)=>{
+      const chip = e.target.closest('.chip'); if(!chip) return;
+      els.chips.forEach(c=>c.classList.remove('active')); chip.classList.add('active');
+      state.filter = chip.dataset.filter;
+      renderLibrary();
+    });
+
+    els.library.addEventListener('click', (e)=>{
+      const btn = e.target.closest('button'); if(!btn) return;
+      const id = btn.dataset.id;
+      const tr = state.library.find(t=>t.id===id);
+      if(!tr) return;
+      const action = btn.dataset.action;
+      if(action==='add'){
+        state.playlist.push(tr.id); savePlaylist(); renderPlaylist(); if(state.currentIndex===-1) loadAndPlay(0);
+      }
+      if(action==='preview'){
+        els.audio.src = tr.url; els.audio.play().catch(()=>{});
+        els.playPause.textContent = '⏸';
+        // Update now playing without moving playlist index
+        els.npTitle.textContent = tr.title;
+        els.npSub.textContent = `${tr.artist} • ${tr.album}`;
+      }
+      if(action==='info'){
+        alert(`${tr.title}\nArtist: ${tr.artist}\nAlbum: ${tr.album}\nGenre: ${tr.genre || 'Unknown'}`);
+      }
+    });
+
+    els.playlist.addEventListener('click', (e)=>{
+      const btn = e.target.closest('button'); if(!btn) return;
+      const action = btn.dataset.action;
+      const idx = Number(btn.dataset.idx);
+      if(Number.isNaN(idx)) return;
+      if(action==='playFrom') loadAndPlay(idx);
+      if(action==='remove'){
+        state.playlist.splice(idx,1); savePlaylist();
+        if(idx === state.currentIndex){
+          // if removed current, stop or move to next safely
+          state.currentIndex = -1; els.audio.pause(); els.playPause.textContent='▶'; renderNowPlaying();
+        } else if(idx < state.currentIndex){
+          state.currentIndex--; // keep same song
+        }
+        renderPlaylist();
+      }
+      if(action==='up' && idx>0){
+        [state.playlist[idx-1], state.playlist[idx]] = [state.playlist[idx], state.playlist[idx-1]];
+        if(state.currentIndex===idx) state.currentIndex--; else if(state.currentIndex===idx-1) state.currentIndex++;
+        savePlaylist(); renderPlaylist();
+      }
+      if(action==='down' && idx<state.playlist.length-1){
+        [state.playlist[idx+1], state.playlist[idx]] = [state.playlist[idx], state.playlist[idx+1]];
+        if(state.currentIndex===idx) state.currentIndex++; else if(state.currentIndex===idx+1) state.currentIndex--;
+        savePlaylist(); renderPlaylist();
+      }
+    });
+
+    els.playPause.addEventListener('click', togglePlay);
+    els.next.addEventListener('click', next);
+    els.prev.addEventListener('click', prev);
+
+    els.audio.addEventListener('timeupdate', ()=>{
+      const {currentTime, duration} = els.audio;
+      els.curTime.textContent = fmtTime(currentTime);
+      els.dur.textContent = fmtTime(duration);
+      if(duration) els.seek.value = String((currentTime/duration)*100);
+    });
+
+    els.audio.addEventListener('ended', next);
+
+    els.seek.addEventListener('input', ()=>{
+      if(!Number.isFinite(els.audio.duration)) return;
+      const pct = Number(els.seek.value)/100; els.audio.currentTime = pct * els.audio.duration;
+    });
+
+    els.volume.addEventListener('input', ()=>{ els.audio.volume = Number(els.volume.value); });
+
+    // Import local files
+    els.filePicker.addEventListener('change', async (e)=>{
+      const files = Array.from(e.target.files || []);
+      for(const f of files){
+        if(!f.type.startsWith('audio/')) continue;
+        const url = URL.createObjectURL(f);
+        const id = crypto.randomUUID();
+        // Basic metadata: try to infer from filename "Artist - Title.mp3"
+        const name = f.name.replace(/\.[^/.]+$/, '');
+        let artist = 'Unknown', title = name, album = 'Unknown';
+        const m = name.split(' - '); if(m.length>=2){ artist = m[0]; title = m.slice(1).join(' - '); }
+        state.library.push({ id, title, artist, album, genre:'Unknown', url, cover:null, duration:0 });
+      }
+      saveLibrary(); renderLibrary();
+    });
+
+    // Clearers & savers
+    els.clearLib.addEventListener('click', ()=>{
+      if(confirm('Clear entire library? This keeps your playlist but removes saved tracks.')){
+        state.library = []; saveLibrary(); renderLibrary();
+      }
+    });
+
+    els.clearPlaylist.addEventListener('click', ()=>{
+      if(confirm('Clear the current playlist?')){ state.playlist = []; state.currentIndex=-1; savePlaylist(); renderPlaylist(); renderNowPlaying(); }
+    });
+
+    els.savePlaylist.addEventListener('click', ()=>{
+      savePlaylist(); alert('Playlist saved to your browser (localStorage).');
+    });
+
+    // Keyboard shortcuts: Space = play/pause, ArrowLeft/Right seek, ArrowUp/Down volume
+    window.addEventListener('keydown', (e)=>{
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if(tag==='input') return; // don't steal typing
+      if(e.code==='Space'){ e.preventDefault(); togglePlay(); }
+      if(e.code==='ArrowRight'){ els.audio.currentTime = Math.min(els.audio.currentTime + 5, els.audio.duration||Infinity); }
+      if(e.code==='ArrowLeft'){ els.audio.currentTime = Math.max(els.audio.currentTime - 5, 0); }
+      if(e.code==='ArrowUp'){ els.audio.volume = Math.min(1, (els.audio.volume||0) + 0.05); els.volume.value = els.audio.volume; }
+      if(e.code==='ArrowDown'){ els.audio.volume = Math.max(0, (els.audio.volume||0) - 0.05); els.volume.value = els.audio.volume; }
+    });
+
+    // ------------------ Boot ------------------
+    loadLibrary();
+    loadPlaylist();
+    renderLibrary();
+    renderPlaylist();
+    renderNowPlaying();
+    els.audio.volume = Number(els.volume.value);
+  </script>
+</body>
+</html>

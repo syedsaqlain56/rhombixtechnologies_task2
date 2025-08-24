@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mini Social Network</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body { font-family: sans-serif; margin: 0; background:#f3f3f3; }
+    header { background:#2196f3; color:white; padding:10px; }
+    .container { max-width: 800px; margin: auto; padding: 10px; }
+    .card { background:white; padding:10px; margin:10px 0; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.1);}
+    input,textarea { width:100%; padding:8px; margin:5px 0; border:1px solid #ddd; border-radius:4px;}
+    button { padding:6px 12px; margin:4px; border:none; border-radius:4px; cursor:pointer;}
+    button.primary{ background:#2196f3; color:white; }
+    .comment { font-size: 0.9em; margin-left:10px; color:#555;}
+    .notif { background:#ffe082; padding:5px; margin:5px 0; border-radius:4px;}
+    .friend-req { background:#e1bee7; padding:5px; margin:5px 0; border-radius:4px;}
+    img.media, video.media { max-width:100%; margin-top:5px; border-radius:6px;}
+  </style>
+</head>
+<body>
+  <header><h2>🌐 Mini Social Network</h2></header>
+  <div id="root" class="container"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // Simulated "WebSocket" using event bus
+    const bus = {
+      listeners: [],
+      send(msg) { this.listeners.forEach(fn => fn(msg)); },
+      subscribe(fn){ this.listeners.push(fn); return ()=> this.listeners= this.listeners.filter(f=>f!==fn);}
+    };
+
+    function App(){
+      const [user,setUser] = useState("");
+      const [posts,setPosts] = useState([]);
+      const [notifications,setNotifications] = useState([]);
+      const [friendReqs,setFriendReqs] = useState([]);
+
+      useEffect(()=>{
+        return bus.subscribe((msg)=>{
+          if(msg.type==="post") setPosts(p=>[msg.data,...p]);
+          if(msg.type==="like"){ setPosts(p=>p.map(post=> post.id===msg.id? {...post,likes:post.likes+1}:post)); }
+          if(msg.type==="comment"){ setPosts(p=>p.map(post=> post.id===msg.id? {...post,comments:[...post.comments,msg.comment]}:post)); }
+          if(msg.type==="friendReq"){ setFriendReqs(r=>[...r,msg.from]); }
+          if(msg.type==="notif"){ setNotifications(n=>[msg.text,...n]); }
+        });
+      },[]);
+
+      if(!user){
+        return <div className="card">
+          <h3>Enter your name to join:</h3>
+          <input placeholder="Your name" onKeyDown={e=> e.key==="Enter" && setUser(e.target.value)} />
+        </div>;
+      }
+
+      return <div>
+        <h3>Welcome, {user}</h3>
+        <NewPost user={user}/>
+        <FriendSystem user={user} reqs={friendReqs} setFriendReqs={setFriendReqs}/>
+        {notifications.map((n,i)=><div key={i} className="notif">🔔 {n}</div>)}
+        {posts.map(p=><Post key={p.id} post={p} user={user}/>)}
+      </div>;
+    }
+
+    function NewPost({user}){
+      const [text,setText] = useState("");
+      const [file,setFile] = useState(null);
+
+      const submit=()=>{
+        if(!text && !file) return;
+        const id=Date.now();
+        const media=file? URL.createObjectURL(file):null;
+        const newPost={id,user,text,media,likes:0,comments:[]};
+        bus.send({type:"post",data:newPost});
+        bus.send({type:"notif",text:`${user} posted something!`});
+        setText(""); setFile(null);
+      };
+      return <div className="card">
+        <textarea value={text} onChange={e=>setText(e.target.value)} placeholder="What's on your mind?"/>
+        <input type="file" accept="image/*,video/*" onChange={e=>setFile(e.target.files[0])}/>
+        <button className="primary" onClick={submit}>Post</button>
+      </div>;
+    }
+
+    function Post({post,user}){
+      const [cmt,setCmt]=useState("");
+      return <div className="card">
+        <b>{post.user}</b><p>{post.text}</p>
+        {post.media?.match(/.mp4|.webm/) ? <video className="media" src={post.media} controls/> : post.media && <img className="media" src={post.media}/> }
+        <div>
+          <button onClick={()=>bus.send({type:"like",id:post.id})}>👍 {post.likes}</button>
+        </div>
+        <div>
+          {post.comments.map((c,i)=><div key={i} className="comment">💬 <b>{c.user}:</b> {c.text}</div>)}
+        </div>
+        <input value={cmt} placeholder="Write a comment" onChange={e=>setCmt(e.target.value)} 
+          onKeyDown={e=>{if(e.key==="Enter"){ bus.send({type:"comment",id:post.id,comment:{user,text:cmt}}); setCmt(""); }}}/>
+      </div>;
+    }
+
+    function FriendSystem({user,reqs,setFriendReqs}){
+      const [target,setTarget]=useState("");
+      return <div className="card">
+        <h4>Friend System</h4>
+        <input placeholder="Send request to..." value={target} onChange={e=>setTarget(e.target.value)}/>
+        <button onClick={()=>{ if(target){bus.send({type:"friendReq",from:user,to:target}); setTarget("");}}}>Send</button>
+        {reqs.map((r,i)=><div key={i} className="friend-req">{r} sent you a request. <button onClick={()=>{setFriendReqs(reqs.filter((_,j)=>i!==j)); bus.send({type:"notif",text:`${user} accepted ${r}'s request`});}}>Accept</button></div>)}
+      </div>;
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+  </script>
+</body>
+</html>
